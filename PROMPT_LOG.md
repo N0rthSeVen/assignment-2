@@ -170,5 +170,3 @@ All changes below landed in a single commit (the one containing this log entry).
 - **What happened:** The grader rehearsal's container seed failed with `Cannot find module '../lib/generated/prisma/client'`. The runtime stage copied `.next`, `node_modules`, `data/`, and `prisma/` but not `lib/` — the generated client source is gitignored/dockerignored on the host, and `next build` bundles it for the app but `prisma/seed.ts` imports the source directly.
 - **Decision:** Added `COPY --from=build /app/lib ./lib` to the runtime stage and re-ran the entire rehearsal from a wiped volume.
 - **Check:** `down -v` → `up --build` → `migrate deploy` applies the committed migration on the fresh volume → `compose exec web npx prisma db seed` → `GET /api/applications` returns 5 applications across 3 companies with 5 nested interviews. This is exactly why the rehearsal was run before committing: the README was correct, the image was not.
-EOF
-git add PROMPT_LOG.md && git commit -m "docs: update PROMPT_LOG.md" && git push
