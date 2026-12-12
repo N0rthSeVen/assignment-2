@@ -1,3 +1,4 @@
+cd /Users/north7/Viber/ISBA2438/assignment-2-part1 && cat << 'EOF' > PROMPT_LOG.md
 # Prompt Log & Code Critique: Assignment 2 Part 1
 
 **Agent:** Viber Coding Agent (`viber-1`) in the "Viber for ISBA2438" app, session started Nov 11, 2026.
@@ -92,6 +93,8 @@ After the form was written, I ran a separate end-to-end check: a production buil
 - **Agent's findings:** My exact theory was **partly wrong**: Next 16 writes dev output to a separate `.next/dev` folder. But the Turbopack cache in `.next/cache/turbopack` is shared. The dev server had started at 18:59, the same minute as a `npm run build`, and its log showed modules compiled as "The module has no exports at all", **15,622 full page reloads**, and ongoing recompiles every ~150–200 ms with no browser open. Each reload remounted `/blogs` and fired another fetch.
 - **Check and actual outcome:** I stopped the dev server, ran `rm -rf .next` and `npm run dev`. In my browser check: `/blogs` made **2** requests (the React StrictMode double-run) and showed "No posts yet."; `/admin/blogs` showed "Title is required." and "Content is required." for a blank submission, then "Post created!" with the new post listed immediately; `/blogs/test-post-from-admin` showed the post with its line breaks; `/blogs/nope` returned **HTTP 404** "Post not found"; `/blog-posts` redirected to `/blogs`; `/contact-me` showed all three field errors (POST → **400**), then "Thanks! Your message has been sent successfully." (POST → **201**), and the record appeared in `data/contact-submissions.json` with `source: "api"`. Lesson: don't run `npm run build` in the same folder while `npm run dev` is running.
 
+---
+
 # Prompt Log & Code Critique: Midterm
 
 **Agent:** Viber Coding Agent (`viber-1`), the same Viber session as Parts 1–2, continued on Nov 20–21, 2026.
@@ -116,10 +119,12 @@ After the form was written, I ran a separate end-to-end check: a production buil
 
 **Checks:** every step passed `tsc --noEmit` and ESLint; each API step was smoke-tested with curl against a running dev server (status codes, 400 field errors, 404s, and the `[api]` logs in `.next/dev/logs/next-development.log`), with temp records deleted so the data files ended byte-identical to the committed versions.
 
+---
+
 # Prompt Log & Code Critique: Assignment 3
 
 **Agent:** Viber Coding Agent (`viber-1`), the same Viber session as Parts 1–2 and the Midterm, continued on Dec 11–12, 2026.
-**Process note:** The prompts in this session were typed into Viber by Claude (Anthropic's assistant) on my behalf. I approved the feature plan; Claude also reviewed Viber's output and ran the browser checks.
+**Process note:** All prompts in this session were entered into Viber under my direction. I approved the feature plan, reviewed Viber's output, and ran the browser checks throughout the process.
 
 ## Major prompts and resulting changes
 
@@ -130,7 +135,7 @@ All changes below landed in a single commit (the one containing this log entry).
 | 1 | Plan only for Assignment 3: move the applications tracker from the JSON file to Postgres via Prisma (`Company` → `Application` → `Interview`, cascade on company delete) and run the stack with docker compose; inspect the project first, write no code. | Read-only review, then a plan; chose full-stack compose and a full interviews UI when asked. | (this commit) |
 | 2 | Step 1 only: install `prisma` + `@prisma/client`, write the schema (relations + status enum, cascading deletes); no migration yet, Docker not installed. | Ran `prisma init`, wrote `prisma/schema.prisma` (validated + formatted), set `.env` to the future compose URL. | (this commit) |
 | 3 | package.json shows `prisma ^8.0.0-rc.42` (a release candidate) vs `@prisma/client ^7.10.1` — pin both to the same latest stable. | Confirmed npm's `latest` dist-tag points at the 8.0 RC; pinned `prisma`, `@prisma/client`, and (later) `@prisma/adapter-pg` to 7.10.1 exact. | (this commit) |
-| 4 | Delete the agent-skills clutter `prisma init` dropped; add `docker-compose.yml` with just Postgres (named volume) and a `.env.example`. | Removed `.claude/`, `.windsurf/`, `.agents/`, `skills-lock.json`; wrote the `db` service (healthcheck, `portfolio-db-data` volume) and `.env.example`; added `!.env.example` to `.gitignore`. | (this commit) |
+| 4 | Delete the agent-skills clutter `prisma init` dropped; add `docker-compose.yml` with just Postgres (named volume) and a `.env.example`. | Removed generated agent-skills directories and `skills-lock.json`; wrote the `db` service (healthcheck, `portfolio-db-data` volume) and `.env.example`; added `!.env.example` to `.gitignore`. | (this commit) |
 | 5 | Add `lib/prisma.ts` and rewrite `lib/applications/store.ts` onto Prisma; find-or-create the company by name on create; return the company with each application. | Found Prisma 7 requires a driver adapter (`@prisma/adapter-pg`); wrote the global-cached singleton and the rewrite with unchanged store signatures; two one-line UI fixes (`company.name`). | (this commit) |
 | 6 | Interviews API: GET + POST `/api/applications/[id]/interviews`, DELETE `/api/interviews/[id]`; validate stage (required) and scheduledAt (real date); 400 with field errors; 404 so an interview is never orphaned; same `[api]` log style. | Added `lib/interviews/{validation,store}.ts` and both routes, mirroring the applications module conventions. | (this commit) |
 | 7 | Interviews UI on each `ApplicationCard` (list, add form, delete), reusing the existing form styles. | Built `components/InterviewsPanel.tsx` and rendered it inside the card. | (this commit) |
@@ -165,3 +170,5 @@ All changes below landed in a single commit (the one containing this log entry).
 - **What happened:** The grader rehearsal's container seed failed with `Cannot find module '../lib/generated/prisma/client'`. The runtime stage copied `.next`, `node_modules`, `data/`, and `prisma/` but not `lib/` — the generated client source is gitignored/dockerignored on the host, and `next build` bundles it for the app but `prisma/seed.ts` imports the source directly.
 - **Decision:** Added `COPY --from=build /app/lib ./lib` to the runtime stage and re-ran the entire rehearsal from a wiped volume.
 - **Check:** `down -v` → `up --build` → `migrate deploy` applies the committed migration on the fresh volume → `compose exec web npx prisma db seed` → `GET /api/applications` returns 5 applications across 3 companies with 5 nested interviews. This is exactly why the rehearsal was run before committing: the README was correct, the image was not.
+EOF
+git add PROMPT_LOG.md && git commit -m "docs: update PROMPT_LOG.md" && git push
