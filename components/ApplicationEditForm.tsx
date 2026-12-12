@@ -25,7 +25,7 @@ export default function ApplicationEditForm({
   onUpdated: (application: Application) => void;
   onCancel: () => void;
 }) {
-  const [company, setCompany] = useState(application.company);
+  const [company, setCompany] = useState(application.company.name);
   const [role, setRole] = useState(application.role);
   const [status, setStatus] = useState(application.status);
   const [appliedDate, setAppliedDate] = useState(application.appliedDate);

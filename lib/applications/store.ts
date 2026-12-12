@@ -1,97 +1,155 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, rename } from "node:fs/promises";
-import path from "node:path";
-import { enqueueWrite, readJsonArray, writeJsonArray } from "../jsonFile";
+import { Prisma } from "../generated/prisma/client";
+import { prisma } from "../prisma";
+import {
+  serializeInterview,
+  type Interview,
+  type InterviewRow,
+} from "../interviews/store";
 import type { ApplicationData, ApplicationStatus } from "./validation";
+
+export type ApplicationCompany = {
+  id: string;
+  name: string;
+  industry: string | null;
+};
 
 export type Application = {
   id: string;
-  company: string;
+  company: ApplicationCompany;
   role: string;
   status: ApplicationStatus;
   appliedDate: string;
   notes: string;
   createdAt: string;
+  interviews: Interview[];
 };
 
-const dataDir = path.join(process.cwd(), "data");
-const dataFile = path.join(dataDir, "applications.json");
+type ApplicationRow = {
+  id: string;
+  role: string;
+  status: ApplicationStatus;
+  appliedDate: Date;
+  notes: string;
+  createdAt: Date;
+  company: {
+    id: string;
+    name: string;
+    industry: string | null;
+  };
+  interviews: InterviewRow[];
+};
 
-function backupCorruptedFile(): Promise<void> {
-  const backupFile = path.join(
-    dataDir,
-    `applications.corrupt-${Date.now()}.json`
-  );
-  return rename(dataFile, backupFile).catch(() => undefined);
+const applicationInclude = {
+  company: true,
+  interviews: { orderBy: { scheduledAt: "asc" as const } },
+};
+
+function toIsoDate(value: Date): string {
+  return value.toISOString().slice(0, 10);
 }
 
-export function createApplication(data: ApplicationData): Promise<Application> {
-  return enqueueWrite(dataFile, async () => {
-    await mkdir(dataDir, { recursive: true });
-    const { items, corrupted } = await readJsonArray(dataFile);
-    if (corrupted) {
-      await backupCorruptedFile();
-    }
-    const applications = items as Application[];
-    const application: Application = {
-      id: randomUUID(),
-      ...data,
-      createdAt: new Date().toISOString(),
-    };
-    await writeJsonArray(dataFile, [...applications, application]);
-    return application;
+function toSerializable(application: ApplicationRow): Application {
+  return {
+    id: application.id,
+    company: {
+      id: application.company.id,
+      name: application.company.name,
+      industry: application.company.industry,
+    },
+    role: application.role,
+    status: application.status,
+    appliedDate: toIsoDate(application.appliedDate),
+    notes: application.notes,
+    createdAt: application.createdAt.toISOString(),
+    interviews: application.interviews.map(serializeInterview),
+  };
+}
+
+function isRecordNotFound(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025"
+  );
+}
+
+async function findOrCreateCompany(name: string) {
+  const existing = await prisma.company.findFirst({
+    where: { name: { equals: name, mode: "insensitive" } },
   });
+  if (existing) {
+    return existing;
+  }
+  return prisma.company.create({ data: { name } });
+}
+
+export async function createApplication(
+  data: ApplicationData
+): Promise<Application> {
+  const company = await findOrCreateCompany(data.company);
+  const created = await prisma.application.create({
+    data: {
+      companyId: company.id,
+      role: data.role,
+      status: data.status,
+      appliedDate: new Date(`${data.appliedDate}T00:00:00Z`),
+      notes: data.notes,
+    },
+    include: applicationInclude,
+  });
+  return toSerializable(created);
 }
 
 export async function getAllApplications(): Promise<Application[]> {
-  const { items } = await readJsonArray(dataFile);
-  return (items as Application[]).sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt)
-  );
+  const applications = await prisma.application.findMany({
+    include: applicationInclude,
+    orderBy: { createdAt: "desc" },
+  });
+  return applications.map(toSerializable);
 }
 
 export async function getApplicationById(
   id: string
 ): Promise<Application | undefined> {
-  const { items } = await readJsonArray(dataFile);
-  return (items as Application[]).find((application) => application.id === id);
+  const application = await prisma.application.findUnique({
+    where: { id },
+    include: applicationInclude,
+  });
+  return application ? toSerializable(application) : undefined;
 }
 
-export function updateApplication(
+export async function updateApplication(
   id: string,
   data: ApplicationData
 ): Promise<Application | undefined> {
-  return enqueueWrite(dataFile, async () => {
-    const { items, corrupted } = await readJsonArray(dataFile);
-    if (corrupted) {
-      await backupCorruptedFile();
-    }
-    const applications = items as Application[];
-    const index = applications.findIndex(
-      (application) => application.id === id
-    );
-    if (index === -1) {
+  const company = await findOrCreateCompany(data.company);
+  try {
+    const updated = await prisma.application.update({
+      where: { id },
+      data: {
+        companyId: company.id,
+        role: data.role,
+        status: data.status,
+        appliedDate: new Date(`${data.appliedDate}T00:00:00Z`),
+        notes: data.notes,
+      },
+      include: applicationInclude,
+    });
+    return toSerializable(updated);
+  } catch (error) {
+    if (isRecordNotFound(error)) {
       return undefined;
     }
-    const updated: Application = { ...applications[index], ...data };
-    applications[index] = updated;
-    await writeJsonArray(dataFile, applications);
-    return updated;
-  });
+    throw error;
+  }
 }
 
-export function deleteApplication(id: string): Promise<boolean> {
-  return enqueueWrite(dataFile, async () => {
-    const { items, corrupted } = await readJsonArray(dataFile);
-    if (corrupted) {
-      await backupCorruptedFile();
-    }
-    const applications = items as Application[];
-    const next = applications.filter((application) => application.id !== id);
-    if (next.length === applications.length) {
+export async function deleteApplication(id: string): Promise<boolean> {
+  try {
+    await prisma.application.delete({ where: { id } });
+    return true;
+  } catch (error) {
+    if (isRecordNotFound(error)) {
       return false;
     }
-    await writeJsonArray(dataFile, next);
-    return true;
-  });
+    throw error;
+  }
 }

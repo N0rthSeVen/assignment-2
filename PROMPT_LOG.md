@@ -115,3 +115,53 @@ After the form was written, I ran a separate end-to-end check: a production buil
 | 12 | Update README.md with a short Midterm section (notes page with localStorage key and bad-data handling, applications tracker, full API endpoint list with methods, admin pages). | Appended the section with an endpoint table. | `03b6a93` |
 
 **Checks:** every step passed `tsc --noEmit` and ESLint; each API step was smoke-tested with curl against a running dev server (status codes, 400 field errors, 404s, and the `[api]` logs in `.next/dev/logs/next-development.log`), with temp records deleted so the data files ended byte-identical to the committed versions.
+
+# Prompt Log & Code Critique: Assignment 3
+
+**Agent:** Viber Coding Agent (`viber-1`), the same Viber session as Parts 1–2 and the Midterm, continued on Dec 11–12, 2026.
+**Process note:** The prompts in this session were typed into Viber by Claude (Anthropic's assistant) on my behalf. I reviewed and approved the plan before any code was written, and reviewed the output and ran independent checks at each step.
+
+## Major prompts and resulting changes
+
+All changes below landed in a single commit (the one containing this log entry).
+
+| # | Prompt (summary) | What Viber did | Commit |
+|---|---|---|---|
+| 1 | Plan only for Assignment 3: move the applications tracker from the JSON file to Postgres via Prisma (`Company` → `Application` → `Interview`, cascade on company delete) and run the stack with docker compose; inspect the project first, write no code. | Read-only review, then a plan; chose full-stack compose and a full interviews UI when asked. | (this commit) |
+| 2 | Step 1 only: install `prisma` + `@prisma/client`, write the schema (relations + status enum, cascading deletes); no migration yet, Docker not installed. | Ran `prisma init`, wrote `prisma/schema.prisma` (validated + formatted), set `.env` to the future compose URL. | (this commit) |
+| 3 | package.json shows `prisma ^8.0.0-rc.42` (a release candidate) vs `@prisma/client ^7.10.1` — pin both to the same latest stable. | Confirmed npm's `latest` dist-tag points at the 8.0 RC; pinned `prisma`, `@prisma/client`, and (later) `@prisma/adapter-pg` to 7.10.1 exact. | (this commit) |
+| 4 | Delete the agent-skills clutter `prisma init` dropped; add `docker-compose.yml` with just Postgres (named volume) and a `.env.example`. | Removed `.claude/`, `.windsurf/`, `.agents/`, `skills-lock.json`; wrote the `db` service (healthcheck, `portfolio-db-data` volume) and `.env.example`; added `!.env.example` to `.gitignore`. | (this commit) |
+| 5 | Add `lib/prisma.ts` and rewrite `lib/applications/store.ts` onto Prisma; find-or-create the company by name on create; return the company with each application. | Found Prisma 7 requires a driver adapter (`@prisma/adapter-pg`); wrote the global-cached singleton and the rewrite with unchanged store signatures; two one-line UI fixes (`company.name`). | (this commit) |
+| 6 | Interviews API: GET + POST `/api/applications/[id]/interviews`, DELETE `/api/interviews/[id]`; validate stage (required) and scheduledAt (real date); 400 with field errors; 404 so an interview is never orphaned; same `[api]` log style. | Added `lib/interviews/{validation,store}.ts` and both routes, mirroring the applications module conventions. | (this commit) |
+| 7 | Interviews UI on each `ApplicationCard` (list, add form, delete), reusing the existing form styles. | Built `components/InterviewsPanel.tsx` and rendered it inside the card. | (this commit) |
+| 8 | Each card fetching its own interviews is N+1 — have `GET /api/applications` use a nested Prisma `include` so one read returns company + interviews, and make the panel presentational. | Added `interviews` to the `Application` type with one ordered nested include on every query; `InterviewsPanel` now takes interviews as props; add/delete callbacks bubble to the page, which owns a single state tree. | (this commit) |
+| 9 | Seed script `prisma/seed.ts`: 2–3 companies, applications across different statuses, some interviews; safe to run twice (clear tables first); wire up Prisma's documented seed command. | Wrote the seed (clears `interviews` → `applications` → `companies`, nested creates covering all five statuses), added `migrations.seed: "tsx prisma/seed.ts"` to `prisma7.config.ts`, installed `tsx`. | (this commit) |
+| 10 | App container: a Dockerfile for Next plus a `web` compose service that waits for db health, runs `prisma migrate deploy` on start, then serves :3000; `DATABASE_URL` uses host `db` in compose; still don't run Docker. | Wrote a multi-stage `Dockerfile` and `.dockerignore`, added the `web` service (`depends_on: service_healthy`, `migrate deploy && npm start`), documented both flows in the README. | (this commit) |
+| 11 | Docker is installed now: start just the db with compose, then `prisma migrate dev --name init` and the seed; report failures. | Launched Docker Desktop (its CLI wasn't on PATH), `compose up -d db` went healthy, created and applied migration `20261212030342_init`, seeded, verified 3/5/5 counts via psql in the container. | (this commit) |
+| 12 | `compose up --build` the whole stack and test through :3000: POST an application with a new company (expect 201), GET it back with company + interviews, add an interview, then bad inputs (empty company, bad date, interview on a fake id) and confirm nothing invalid got saved. | All checks passed: 201 with the `company` object, nested GET, interview 201; 400 field errors for empty company and `2026-13-45`, 404 for the fake id; DB counts proved only valid rows; test rows removed through the API (cascade verified). | (this commit) |
+| 13 | Persistence test: delete the leftover test company, add one application through the API, `compose down` (no `-v`), `up` again, show it is still there. | Volume survived the teardown; the record came back with the same id and `createdAt`; counts matched exactly. | (this commit) |
+| 14 | Timezone bug found in the browser: picked 12/15 10:00 AM, card showed 2:00 AM — the container parses the naive `datetime-local` string as UTC while the browser renders PST. Fix it so the picked time is the shown time. | Wall-clock semantics end to end: `parseScheduledAt` pins naive strings as UTC on write, the panel renders via `Intl.DateTimeFormat(…, { timeZone: "UTC" })`; seed times Z-pinned and the 5 seed rows shifted −8 h in Postgres; reproduced old vs. new rendering under `TZ=America/Los_Angeles`; rebuilt the image and re-tested through the container. | (this commit) |
+| 15 | README Assignment 3 section for a fresh clone (`npm install`, `cp .env.example .env`, `migrate deploy` not `migrate dev`, seed command, env-var table, local URLs, UI workflow steps, persistence check without `-v`); delete `data/applications.json`. | Rewrote the section with all requested parts, fixed the stale midterm line, deleted the unused JSON file. | (this commit) |
+| 16 | Grader rehearsal: `compose down -v` (fresh db), then follow the README exactly — `up --build`, migrate runs on start, seed via the web container — and confirm seeded companies + interviews from `GET /api/applications`. | Caught the container seed failing (`Cannot find module '../lib/generated/prisma/client'`): the runtime image never copied `lib/`. Added `COPY --from=build /app/lib ./lib` to the Dockerfile and re-ran the full flow green: migration applied on the fresh volume, seed 3/5/5, API returning companies with nested interviews. | (this commit) |
+
+## Issues caught during the session
+
+### 1. Prisma 8 release candidate installed instead of stable (prompt 3)
+- **What happened:** A bare `npm install prisma` pulled `8.0.0-rc.42` while `@prisma/client` got stable `7.10.1` — npm's `latest` dist-tag currently points at the 8.0 RC, so the two packages landed on mismatched major versions.
+- **Decision:** Reviewed `package.json` before running any CLI command and pinned both (plus `@prisma/adapter-pg`) to 7.10.1 exact. Note for the future: `npm i prisma@latest` would bump back to the RC — stay pinned until 8.0 stable.
+- **Check:** `npx prisma --version` reports 7.10.1 for both CLI and client.
+
+### 2. N+1 fetch per application card (prompt 8)
+- **What happened:** The first interviews UI had every card fetch its own `/api/applications/[id]/interviews` on mount — N extra requests per page load.
+- **Decision:** Restructured so `GET /api/applications` returns each application with its company and ordered interviews through a single nested Prisma `include`; `InterviewsPanel` became presentational, with add/delete callbacks bubbling to the page's single state tree.
+- **Check:** Page load makes exactly one API request; add/delete still update the matching card immediately.
+
+### 3. Timezone shift: picked 10:00 AM, displayed 2:00 AM (prompt 14)
+- **What happened:** The naive `datetime-local` string was interpreted twice with different clocks — the server parsed it in its own timezone (UTC in the container) and the browser rendered the stored instant in the user's timezone (PST) — an 8-hour shift.
+- **Decision:** Wall-clock semantics end to end: `parseScheduledAt` pins the picked components as UTC on write, and the panel renders the stored components with `Intl.DateTimeFormat(…, { timeZone: "UTC" })` on read. Existing data was audited and the 5 seed rows (seeded from a PST host) were shifted −8 h in place; UI-created rows were already correct.
+- **Check:** Under `TZ=America/Los_Angeles`, the old rendering prints `12/15/2026, 2:00:00 AM` and the fixed one prints `Dec 15, 2026, 10:00 AM`; a POST through the rebuilt container round-trips the picked time exactly.
+
+### 4. Missing `lib/` in the Docker image (prompt 16)
+- **What happened:** The grader rehearsal's container seed failed with `Cannot find module '../lib/generated/prisma/client'`. The runtime stage copied `.next`, `node_modules`, `data/`, and `prisma/` but not `lib/` — the generated client source is gitignored/dockerignored on the host, and `next build` bundles it for the app but `prisma/seed.ts` imports the source directly.
+- **Decision:** Added `COPY --from=build /app/lib ./lib` to the runtime stage and re-ran the entire rehearsal from a wiped volume.
+- **Check:** `down -v` → `up --build` → `migrate deploy` applies the committed migration on the fresh volume → `compose exec web npx prisma db seed` → `GET /api/applications` returns 5 applications across 3 companies with 5 nested interviews. This is exactly why the rehearsal was run before committing: the README was correct, the image was not.

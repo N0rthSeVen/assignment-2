@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import type { Application } from "@/lib/applications/store";
+import type { Interview } from "@/lib/interviews/store";
 import ApplicationEditForm from "./ApplicationEditForm";
+import InterviewsPanel from "./InterviewsPanel";
 import { failureClasses } from "./formStyles";
 
 const statusBadgeClasses: Record<Application["status"], string> = {
@@ -19,10 +21,14 @@ export default function ApplicationCard({
   application,
   onUpdated,
   onDeleted,
+  onInterviewAdded,
+  onInterviewDeleted,
 }: {
   application: Application;
   onUpdated: (application: Application) => void;
   onDeleted: (id: string) => void;
+  onInterviewAdded: (applicationId: string, interview: Interview) => void;
+  onInterviewDeleted: (applicationId: string, interviewId: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -71,7 +77,7 @@ export default function ApplicationCard({
     <article className="rounded-xl border border-zinc-200 p-4 dark:border-zinc-800">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold text-zinc-950 dark:text-zinc-50">
-          {application.company}
+          {application.company.name}
         </h2>
         <span
           className={`rounded-full px-3 py-1 text-xs font-medium ${statusBadgeClasses[application.status]}`}
@@ -91,6 +97,14 @@ export default function ApplicationCard({
           {application.notes}
         </p>
       )}
+      <InterviewsPanel
+        applicationId={application.id}
+        interviews={application.interviews}
+        onAdded={(interview) => onInterviewAdded(application.id, interview)}
+        onDeleted={(interviewId) =>
+          onInterviewDeleted(application.id, interviewId)
+        }
+      />
       {deleteFailed && (
         <p role="alert" className={`${failureClasses} mt-3`}>
           Could not delete this application. Please try again.

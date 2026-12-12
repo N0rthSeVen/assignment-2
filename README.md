@@ -157,7 +157,7 @@ The `/contact-me` page submits through the same validation and storage via `POST
 ## Midterm
 
 - **Notes — `/notes`.** Client-only page for quick notes (title + text) persisted to `localStorage` under the key `notes`. On load, a missing key, unparsable JSON, or JSON that is not an array of well-shaped `{ id, title, text, createdAt }` objects all fall back to an empty list instead of crashing. Reads go through `useSyncExternalStore` (no hydration mismatch, plus cross-tab sync via the `storage` event); each note can be deleted.
-- **Job application tracker — `/applications`.** Create form (company, role, status, applied date, notes) and cards with colored status badges (`Wishlist`, `Applied`, `Interviewing`, `Offer`, `Rejected`), plus Edit and Delete per card. Submissions are stored in `data/applications.json`.
+- **Job application tracker — `/applications`.** Create form (company, role, status, applied date, notes) and cards with colored status badges (`Wishlist`, `Applied`, `Interviewing`, `Offer`, `Rejected`), plus Edit and Delete per card. Now stored in Postgres via Prisma (see Assignment 3 below).
 - **Full CRUD.** Blogs, contact submissions, and projects now support create/read/update/delete end to end. Projects moved out of hardcoded data into `data/projects.json`, and the project pages render dynamically (`force-dynamic`) so runtime API changes appear immediately. Edit forms send the full record, so editing never silently blanks unshown fields.
 - **Admin — `/admin`.** Hub page linking to `/admin/projects`, `/admin/blogs`, and `/admin/contacts`; each lists records with inline Edit forms and Delete buttons, plus a create form. The hub is linked from the NavBar as "Admin".
 
@@ -175,3 +175,58 @@ Every handler logs `[api] METHOD /path` server-side. Errors follow the repo conv
 | `/api/applications/[id]` | GET, PUT, DELETE |
 | `/api/projects` | GET, POST |
 | `/api/projects/[slug]` | GET, PUT, DELETE |
+| `/api/applications/[id]/interviews` | GET, POST |
+| `/api/interviews/[id]` | DELETE |
+
+## Assignment 3 — Postgres + Prisma + Docker
+
+The job applications tracker (and its interviews) is stored in Postgres through Prisma instead of a JSON file. Data model (`prisma/schema.prisma`): `Company` → `Application[]` → `Interview[]`, with cascading deletes (deleting a company removes its applications and their interviews). The Prisma client is generated to `lib/generated/prisma` (gitignored) and wrapped in a singleton at `lib/prisma.ts`. The initial migration is already committed in `prisma/migrations/`, so a fresh clone only needs `migrate deploy` — never `migrate dev`.
+
+### Fresh-clone setup (app on host, Postgres in Docker)
+
+Requires Node 20+, npm, and Docker Desktop running.
+
+1. `npm install`
+2. `cp .env.example .env`
+3. `docker compose up -d db` — starts only the Postgres container
+4. `npx prisma migrate deploy` — applies the committed migration (tables: `companies`, `applications`, `interviews`)
+5. `npx prisma db seed` — loads sample data (3 companies, 5 applications, 5 interviews); safe to re-run, it clears the tables first
+6. `npm run dev` and open [http://localhost:3000/applications](http://localhost:3000/applications)
+
+### Local URLs
+
+| Service | URL | Notes |
+| --- | --- | --- |
+| Next.js app | `http://localhost:3000` | UI at `/applications`, API under `/api/applications` |
+| Postgres | `localhost:5432` | Database `portfolio`, exposed by the `db` container |
+
+### Environment variables (from `.env.example`)
+
+| Variable | Example value | Used by |
+| --- | --- | --- |
+| `DATABASE_URL` | `postgresql://postgres:postgres@localhost:5432/portfolio?schema=public` | Prisma CLI and the app; host is `db` instead of `localhost` inside the compose network |
+| `POSTGRES_USER` | `postgres` | `db` container in `docker-compose.yml` |
+| `POSTGRES_PASSWORD` | `postgres` | `db` container in `docker-compose.yml` |
+| `POSTGRES_DB` | `portfolio` | `db` container in `docker-compose.yml` |
+
+### Try the workflow in the UI
+
+1. On `/applications`, add an application (company, role, status, applied date, notes) — a new company name is created on the fly.
+2. On the new card, add an interview (stage, date/time, optional notes) — it appears on the card immediately.
+3. Edit or delete the application; delete the interview from the card.
+4. Watch the server log for the `[api] METHOD /path` lines on every request.
+
+### Check persistence
+
+1. Add an application through the UI or the API.
+2. `docker compose down` — **without `-v`**; the named volume `portfolio-db-data` survives.
+3. `docker compose up -d` and reload the page — the application is still there.
+4. Only `docker compose down -v` deletes the data (it removes the volume).
+
+### Full stack in Docker (no local `npm run`)
+
+```bash
+docker compose up --build
+```
+
+Builds the app image (`Dockerfile`), waits for the db healthcheck, runs `npx prisma migrate deploy` on start, and serves on [http://localhost:3000](http://localhost:3000). Inside the compose network `DATABASE_URL` uses the `db` service host (see `docker-compose.yml`). To seed the containerized database: `docker compose exec web npx prisma db seed`.

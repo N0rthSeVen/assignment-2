@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Application } from "@/lib/applications/store";
+import type { Interview } from "@/lib/interviews/store";
 import ApplicationForm from "@/components/ApplicationForm";
 import ApplicationList from "@/components/ApplicationList";
 
@@ -67,6 +68,43 @@ export default function ApplicationsPage() {
     );
   }
 
+  function handleInterviewAdded(applicationId: string, interview: Interview) {
+    setApplications((previous) =>
+      previous
+        ? previous.map((application) =>
+            application.id === applicationId
+              ? {
+                  ...application,
+                  interviews: [...application.interviews, interview].sort(
+                    (a, b) => a.scheduledAt.localeCompare(b.scheduledAt)
+                  ),
+                }
+              : application
+          )
+        : previous
+    );
+  }
+
+  function handleInterviewDeleted(
+    applicationId: string,
+    interviewId: string
+  ) {
+    setApplications((previous) =>
+      previous
+        ? previous.map((application) =>
+            application.id === applicationId
+              ? {
+                  ...application,
+                  interviews: application.interviews.filter(
+                    (interview) => interview.id !== interviewId
+                  ),
+                }
+              : application
+          )
+        : previous
+    );
+  }
+
   return (
     <div className="w-full px-6 py-16">
       <div className="mx-auto w-full max-w-3xl">
@@ -90,6 +128,8 @@ export default function ApplicationsPage() {
           loadFailed={loadFailed}
           onUpdated={handleUpdated}
           onDeleted={handleDeleted}
+          onInterviewAdded={handleInterviewAdded}
+          onInterviewDeleted={handleInterviewDeleted}
         />
       </div>
     </div>

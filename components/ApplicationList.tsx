@@ -1,4 +1,5 @@
 import type { Application } from "@/lib/applications/store";
+import type { Interview } from "@/lib/interviews/store";
 import ApplicationCard from "./ApplicationCard";
 import { failureClasses } from "./formStyles";
 
@@ -7,11 +8,15 @@ export default function ApplicationList({
   loadFailed,
   onUpdated,
   onDeleted,
+  onInterviewAdded,
+  onInterviewDeleted,
 }: {
   applications: Application[] | null;
   loadFailed: boolean;
   onUpdated: (application: Application) => void;
   onDeleted: (id: string) => void;
+  onInterviewAdded: (applicationId: string, interview: Interview) => void;
+  onInterviewDeleted: (applicationId: string, interviewId: string) => void;
 }) {
   return (
     <>
@@ -38,6 +43,8 @@ export default function ApplicationList({
               application={application}
               onUpdated={onUpdated}
               onDeleted={onDeleted}
+              onInterviewAdded={onInterviewAdded}
+              onInterviewDeleted={onInterviewDeleted}
             />
           ))}
         </div>
