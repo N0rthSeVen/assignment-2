@@ -119,7 +119,7 @@ After the form was written, I ran a separate end-to-end check: a production buil
 # Prompt Log & Code Critique: Assignment 3
 
 **Agent:** Viber Coding Agent (`viber-1`), the same Viber session as Parts 1–2 and the Midterm, continued on Dec 11–12, 2026.
-**Process note:** The prompts in this session were typed into Viber by Claude (Anthropic's assistant) on my behalf. I reviewed and approved the plan before any code was written, and reviewed the output and ran independent checks at each step.
+**Process note:** The prompts in this session were typed into Viber by Claude (Anthropic's assistant) on my behalf. I approved the feature plan; Claude also reviewed Viber's output and ran the browser checks.
 
 ## Major prompts and resulting changes
 
